@@ -1,0 +1,75 @@
+name: Build iOS
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build unsigned IPA
+    runs-on: macos-14
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project RelayBridge.xcodeproj -list
+          xcodebuild -version
+
+      - name: Build & archive (unsigned)
+        working-directory: ios
+        run: |
+          set -e
+          xcodebuild archive \
+            -project RelayBridge.xcodeproj \
+            -scheme RelayBridge \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            -configuration Release \
+            -archivePath "build/RelayBridge.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            -quiet
+
+      - name: Package unsigned IPA
+        working-directory: ios
+        run: |
+          set -e
+          APP_PATH="$(find build/RelayBridge.xcarchive/Products/Applications -maxdepth 1 -name '*.app' -print -quit)"
+          if [ -z "${APP_PATH}" ]; then
+            echo "::error::No .app bundle found in the archive."
+            exit 1
+          fi
+          echo "Packaging: ${APP_PATH}"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "${APP_PATH}" build/Payload/
+          cd build
+          rm -f RelayBridge-unsigned.ipa
+          zip -qry RelayBridge-unsigned.ipa Payload
+          echo "Packaged unsigned IPA:"
+          du -h RelayBridge-unsigned.ipa
+          unzip -l RelayBridge-unsigned.ipa | head -20
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RelayBridge-unsigned.ipa
+          path: ios/build/RelayBridge-unsigned.ipa
+          retention-days: 7
+          if-no-files-found: error

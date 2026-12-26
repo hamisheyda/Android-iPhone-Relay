@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#07090f">
+<title>Relay Bridge — WS Test Client</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Crect%20width='24'%20height='24'%20rx='6'%20fill='%236f6ff5'/%3E%3Cpath%20d='M13%202%204%2014h6l-1%208%209-12h-6l1-8z'%20fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #07090f;
+    --surface: #101522;
+    --surface-deep: #0a0d15;
+    --border: rgba(255, 255, 255, .07);
+    --border-strong: rgba(255, 255, 255, .14);
+    --text: #e8ecf4;
+    --muted: #8b93a7;
+    --accent: #7c7cf9;
+    --accent-soft: rgba(124, 124, 249, .16);
+    --cyan: #22d3ee;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --radius: 16px;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace;
+  }
+
+  html { height: 100%; }
+
+  body {
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 14.5px;
+    color: var(--text);
+    background:
+      radial-gradient(1100px 520px at 85% -10%, rgba(124, 124, 249, .09), transparent 60%),
+      radial-gradient(900px 480px at -10% 110%, rgba(34, 211, 238, .06), transparent 60%),
+      var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection { background: rgba(124, 124, 249, .35); }
+
+  .app {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 20px 20px 26px;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 2px 2px 18px;
+  }
+
+  .brand { display: flex; align-items: center; gap: 13px; }
+
+  .brand-mark {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    background: linear-gradient(135deg, #6f6ff5, #22d3ee);
+    display: grid;
+    place-items: center;
+    color: #fff;
+    flex-shrink: 0;
+    box-shadow: 0 10px 26px -12px rgba(111, 111, 245, .8);
+  }
+
+  .brand h1 { font-size: 19px; font-weight: 700; letter-spacing: -.015em; }
+  .brand-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  .offline-chip {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .12em;
+    color: var(--muted);
+    border: 1px solid var(--border-strong);
+    padding: 6px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  /* ---------- Layout ---------- */
+  main { display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 400px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 16px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* ---------- Cards ---------- */
+  .card {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .025), rgba(255, 255, 255, 0)), var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    box-shadow: 0 12px 32px -20px rgba(0, 0, 0, .9);
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+
+  .card-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .card-title::before {
+    content: "";
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #6f6ff5, #22d3ee);
+  }
+
+  .head-actions { display: inline-flex; align-items: center; gap: 10px; }
+
+  /* ---------- Status badges ---------- */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    white-space: nowrap;
+  }
+
+  .badge .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  .badge-disconnected { background: rgba(148, 163, 184, .1); color: #9aa6ba; border: 1px solid rgba(148, 163, 184, .25); }
+  .badge-disconnected .dot { background: #94a3b8; }
+
+  .badge-connecting { background: rgba(251, 191, 36, .1); color: var(--amber); border: 1px solid rgba(251, 191, 36, .3); }
+  .badge-connecting .dot { background: var(--amber); animation: pulse 1.2s ease-in-out infinite; }
+
+  .badge-connected { background: rgba(52, 211, 153, .1); color: var(--green); border: 1px solid rgba(52, 211, 153, .35); }
+  .badge-connected .dot { background: var(--green); box-shadow: 0 0 10px rgba(52, 211, 153, .8); }
+
+  .badge-error { background: rgba(248, 113, 113, .1); color: var(--red); border: 1px solid rgba(248, 113, 113, .35); }
+  .badge-error .dot { background: var(--red); }
+
+  /* Auth badge */
+  .auth-badge { font-size: 11.5px; }
+  .auth-badge[hidden] { display: none; }
+  .badge-unauth { background: rgba(251, 146, 60, .1); color: #fb923c; border: 1px solid rgba(251, 146, 60, .35); }
+  .badge-unauth .dot { background: #fb923c; }
+  .badge-authok { background: rgba(16, 185, 129, .12); color: #34d399; border: 1px solid rgba(16, 185, 129, .4); }
+  .badge-authok .dot { background: #34d399; box-shadow: 0 0 10px rgba(52, 211, 153, .8); }
+  .badge-authfail { background: rgba(248, 113, 113, .12); color: #f87171; border: 1px solid rgba(248, 113, 113, .4); }
+  .badge-authfail .dot { background: #f87171; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .35; transform: scale(.75); }
+  }
+
+  /* ---------- Fields ---------- */
+  .conn-fields {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    gap: 12px;
+  }
+
+  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+
+  .field label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  input[type="text"], input[type="password"], textarea {
+    width: 100%;
+    background: var(--surface-deep);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s, opacity .15s;
+  }
+
+  input[type="text"]:focus, input[type="password"]:focus, textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  input:disabled { opacity: .5; cursor: not-allowed; }
+
+  input[readonly] {
+    opacity: .65;
+    cursor: not-allowed;
+    background: rgba(255, 255, 255, .02);
+  }
+
+  textarea {
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.55;
+    min-height: 118px;
+    resize: vertical;
+  }
+
+  .pin-input {
+    font-family: var(--mono);
+    letter-spacing: .35em;
+    font-size: 16px;
+    text-align: center;
+  }
+
+  .pin-highlight {
+    border-color: var(--amber) !important;
+    box-shadow: 0 0 0 3px rgba(251, 191, 36, .18);
+    animation: glow 1.4s ease-in-out infinite;
+  }
+
+  @keyframes glow {
+    0%, 100% { box-shadow: 0 0 0 3px rgba(251, 191, 36, .12); }
+    50% { box-shadow: 0 0 0 5px rgba(251, 191, 36, .3); }
+  }
+
+  .invalid { border-color: var(--red) !important; animation: shake .32s ease; }
+
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-5px); }
+    75% { transform: translateX(5px); }
+  }
+
+  .url-preview {
+    margin-top: 12px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--muted);
+    background: var(--surface-deep);
+    border: 1px dashed var(--border-strong);
+    border-radius: 10px;
+    padding: 9px 12px;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- Buttons ---------- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 18px;
+    border-radius: 12px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: .01em;
+    cursor: pointer;
+    border: 1px solid transparent;
+    color: var(--text);
+    background: transparent;
+    transition: filter .15s, background .15s, transform .06s, opacity .15s;
+    white-space: nowrap;
+  }
+
+  .btn svg { flex-shrink: 0; }
+
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: .38; cursor: not-allowed; }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #6f6ff5, #8a5cf6);
+    color: #fff;
+    box-shadow: 0 8px 22px -10px rgba(124, 124, 249, .65);
+  }
+  .btn-primary:hover:not(:disabled) { filter: brightness(1.12); }
+
+  .btn-amber {
+    background: rgba(251, 191, 36, .14);
+    color: var(--amber);
+    border-color: rgba(251, 191, 36, .4);
+  }
+  .btn-amber:hover:not(:disabled) { background: rgba(251, 191, 36, .22); }
+
+  .btn-ghost { border-color: var(--border-strong); }
+  .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, .05); }
+
+  .btn-danger-ghost { border-color: rgba(248, 113, 113, .35); color: var(--red); }
+  .btn-danger-ghost:hover:not(:disabled) { background: rgba(248, 113, 113, .1); }
+
+  .btn-sm { padding: 7px 13px; font-size: 12.5px; border-radius: 10px; }
+  .btn-block { width: 100%; }
+
+  .btn:focus-visible, .switch:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- Switch ---------- */
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .switch input { position: absolute; opacity: 0; pointer-events: none; }
+
+  .switch .track {
+    width: 38px;
+    height: 22px;
+    border-radius: 999px;
+    background: #232a3d;
+    border: 1px solid var(--border-strong);
+    position: relative;
+    transition: background .2s, border-color .2s;
+    flex-shrink: 0;
+  }
+
+  .switch .track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #8b93a7;
+    transition: left .2s, background .2s, box-shadow .2s;
+  }
+
+  .switch input:checked + .track { background: var(--accent-soft); border-color: var(--accent); }
+  .switch input:checked + .track::after {
+    left: 18px;
+    background: var(--accent);
+    box-shadow: 0 0 10px rgba(124, 124, 249, .7);
+  }
+
+  .switch-label { font-size: 12.5px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+
+  .conn-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+  }
+
+  .conn-actions .switch { margin-left: auto; }
+
+  /* ---------- Pairing row ---------- */
+  .pairing-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--border);
+    flex-wrap: wrap;
+  }
+
+  .pairing-row .field { flex: 0 0 auto; }
+
+  .pairing-note { font-size: 11.5px; color: var(--muted); }
+
+  /* ---------- Actions card ---------- */
+  .action-block { display: flex; flex-direction: column; gap: 12px; }
+
+  .action-desc { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+
+  .action-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  .divider { height: 1px; background: var(--border); margin: 16px 0; }
+
+  .hint { font-size: 11.5px; color: var(--muted); }
+
+  .chip {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    color: var(--muted);
+    background: rgba(255, 255, 255, .03);
+    white-space: nowrap;
+    transition: color .2s, border-color .2s, background .2s;
+  }
+
+  .chip.ok {
+    color: var(--green);
+    border-color: rgba(52, 211, 153, .4);
+    background: rgba(52, 211, 153, .08);
+  }
+
+  /* ---------- Console card ---------- */
+  .console-card { display: flex; flex-direction: column; min-height: 0; }
+
+  .console-tools {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+
+  .count {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    padding: 2px 2px 10px;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    color: var(--muted);
+  }
+
+  .legend-item i { width: 8px; height: 8px; border-radius: 3px; display: inline-block; }
+  .dot-c { background: var(--cyan); }
+  .dot-g { background: var(--green); }
+  .dot-a { background: var(--amber); }
+  .dot-r { background: var(--red); }
+
+  .log-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--surface-deep);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, .18) transparent;
+  }
+
+  .log-scroll::-webkit-scrollbar { width: 10px; }
+  .log-scroll::-webkit-scrollbar-track { background: transparent; }
+  .log-scroll::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, .12);
+    border-radius: 8px;
+    border: 2px solid var(--surface-deep);
+  }
+  .log-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .22); }
+
+  .log-line {
+    display: flex;
+    gap: 10px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    border-left: 2px solid transparent;
+  }
+
+  .log-time { color: #5b6478; flex-shrink: 0; }
+  .log-tag { flex-shrink: 0; width: 38px; font-weight: 700; font-size: 11px; letter-spacing: .05em; padding-top: 1px; }
+  .log-msg { white-space: pre-wrap; overflow-wrap: anywhere; color: #c7cede; min-width: 0; }
+
+  .log-out { border-left-color: var(--cyan); background: rgba(34, 211, 238, .05); }
+  .log-out .log-tag { color: var(--cyan); }
+
+  .log-in { border-left-color: var(--green); background: rgba(52, 211, 153, .05); }
+  .log-in .log-tag { color: var(--green); }
+
+  .log-sys { border-left-color: var(--amber); background: rgba(251, 191, 36, .04); }
+  .log-sys .log-tag { color: var(--amber); }
+  .log-sys .log-msg { color: #cbd5e1; }
+
+  .log-err { border-left-color: var(--red); background: rgba(248, 113, 113, .06); }
+  .log-err .log-tag { color: var(--red); }
+  .log-err .log-msg { color: #fecaca; }
+
+  /* ---------- Toasts ---------- */
+  #toastStack {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 1000;
+    max-width: min(380px, calc(100vw - 40px));
+  }
+
+  .toast {
+    padding: 12px 16px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.5;
+    border: 1px solid;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 12px 30px -12px rgba(0, 0, 0, .8);
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity .25s, transform .25s;
+    overflow-wrap: anywhere;
+  }
+
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  .toast-error {
+    background: rgba(127, 29, 29, .55);
+    border-color: rgba(248, 113, 113, .5);
+    color: #fecaca;
+  }
+
+  .toast-info {
+    background: rgba(49, 46, 129, .55);
+    border-color: rgba(124, 124, 249, .5);
+    color: #c7d2fe;
+  }
+
+  .toast-success {
+    background: rgba(6, 78, 59, .55);
+    border-color: rgba(52, 211, 153, .5);
+    color: #a7f3d0;
+  }
+
+  /* ---------- Footer ---------- */
+  .foot {
+    text-align: center;
+    font-size: 11.5px;
+    color: #5b6478;
+    padding-top: 18px;
+    letter-spacing: .04em;
+  }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 920px) {
+    .grid { grid-template-columns: 1fr; grid-template-rows: none; }
+    .log-scroll { flex: none; height: 340px; }
+    .offline-chip { display: none; }
+  }
+
+  @media (max-width: 560px) {
+    .app { padding: 14px 14px 20px; }
+    .conn-fields { grid-template-columns: 1fr 1fr; }
+    .host-field { grid-column: 1 / -1; }
+    .conn-actions .switch { margin-left: 0; }
+    .card { padding: 15px; }
+    .pairing-row { flex-direction: column; align-items: stretch; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Relay Bridge</h1>
+        <p class="brand-sub">Offline WebSocket test client &middot; local network only</p>
+      </div>
+    </div>
+    <span class="offline-chip">LOCAL &middot; OFFLINE &middot; file://</span>
+  </header>
+
+  <main>
+    <!-- ============ Connection bar ============ -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">Connection</span>
+        <div class="head-actions">
+          <span class="badge auth-badge" id="authBadge" hidden>
+            <span class="dot"></span>
+            <span id="authBadgeText">Unauthenticated</span>
+          </span>
+          <span class="badge badge-disconnected" id="statusBadge">
+            <span class="dot"></span>
+            <span id="statusText">Disconnected</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="conn-fields">
+        <div class="field host-field">
+          <label for="hostInput">Host</label>
+          <input type="text" id="hostInput" value="192.168.43.1" spellcheck="false" autocomplete="off" placeholder="192.168.43.1">
+        </div>
+        <div class="field">
+          <label for="portInput">Port</label>
+          <input type="text" id="portInput" value="8080" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="8080">
+        </div>
+        <div class="field">
+          <label for="pathInput">Path</label>
+          <input type="text" id="pathInput" value="/ws" readonly title="Fixed by the Relay Bridge protocol">
+        </div>
+      </div>
+
+      <div class="url-preview" id="urlPreview">ws://192.168.43.1:8080/ws</div>
+
+      <div class="conn-actions">
+        <button class="btn btn-primary" id="btnConnect">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg>
+          Connect
+        </button>
+        <button class="btn btn-danger-ghost" id="btnDisconnect" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 2v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>
+          Disconnect
+        </button>
+        <label class="switch">
+          <input type="checkbox" id="autoReconnect">
+          <span class="track"></span>
+          <span class="switch-label">Auto-reconnect (3 s)</span>
+        </label>
+      </div>
+
+      <div class="pairing-row">
+        <div class="field" style="width: 150px;">
+          <label for="pinInput">Pairing PIN</label>
+          <input type="password" id="pinInput" class="pin-input" maxlength="6" inputmode="numeric" pattern="[0-9]*" spellcheck="false" autocomplete="off" placeholder="••••••">
+        </div>
+        <button class="btn btn-amber" id="btnAuth" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          Authenticate
+        </button>
+        <span class="pairing-note" id="pairingNote">PIN is shown in the Relay Bridge Android app.</span>
+      </div>
+    </section>
+
+    <div class="grid">
+      <!-- ============ Protocol actions ============ -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">Protocol Actions</span>
+        </div>
+
+        <div class="action-block">
+          <div class="action-desc">
+            Sends a protocol heartbeat <span style="font-family:var(--mono)">{"type":"PING", ...}</span>
+            and measures the round-trip time until the matching <span style="font-family:var(--mono)">PONG</span> arrives.
+            Requires an authenticated session.
+          </div>
+          <div class="action-row">
+            <button class="btn btn-primary" id="btnPing">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h7l-1 8 11-14h-7l1-6z" fill="currentColor" stroke="none"/></svg>
+              Send PING
+            </button>
+            <span class="chip" id="latencyChip">&mdash; ms</span>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="action-block">
+          <div class="field">
+            <label for="customInput">Custom JSON payload</label>
+            <textarea id="customInput" spellcheck="false" placeholder='{"type":"STATUS_UPDATE","payload":{"note":"hello"}}'>{"type":"STATUS_UPDATE","payload":{"note":"hello from browser"}}</textarea>
+          </div>
+          <button class="btn btn-primary btn-block" id="btnSendCustom">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+            Send Custom JSON
+          </button>
+          <div class="hint">JSON syntax is validated before sending &middot; Ctrl + Enter to send</div>
+        </div>
+      </section>
+
+      <!-- ============ Console ============ -->
+      <section class="card console-card">
+        <div class="card-head">
+          <span class="card-title">Console</span>
+          <div class="console-tools">
+            <span class="count" id="logCount">0 lines</span>
+            <label class="switch">
+              <input type="checkbox" id="autoScroll" checked>
+              <span class="track"></span>
+              <span class="switch-label">Auto-scroll</span>
+            </label>
+            <button class="btn btn-ghost btn-sm" id="btnClear">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+              Clear Logs
+            </button>
+          </div>
+        </div>
+
+        <div class="legend">
+          <span class="legend-item"><i class="dot-c"></i>OUT</span>
+          <span class="legend-item"><i class="dot-g"></i>IN</span>
+          <span class="legend-item"><i class="dot-a"></i>SYS</span>
+          <span class="legend-item"><i class="dot-r"></i>ERR</span>
+        </div>
+
+        <div class="log-scroll" id="logContainer" role="log" aria-label="WebSocket traffic console"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">Relay Bridge &middot; self-contained offline tool &middot; works from file://</footer>
+</div>
+
+<div id="toastStack" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------- Elements ----------
+  var hostInput     = document.getElementById('hostInput');
+  var portInput     = document.getElementById('portInput');
+  var pathInput     = document.getElementById('pathInput');
+  var urlPreview    = document.getElementById('urlPreview');
+  var btnConnect    = document.getElementById('btnConnect');
+  var btnDisconnect = document.getElementById('btnDisconnect');
+  var statusBadge   = document.getElementById('statusBadge');
+  var statusText    = document.getElementById('statusText');
+  var autoReconnect = document.getElementById('autoReconnect');
+  var pinInput      = document.getElementById('pinInput');
+  var btnAuth       = document.getElementById('btnAuth');
+  var authBadge     = document.getElementById('authBadge');
+  var authBadgeText = document.getElementById('authBadgeText');
+  var pairingNote   = document.getElementById('pairingNote');
+  var btnPing       = document.getElementById('btnPing');
+  var latencyChip   = document.getElementById('latencyChip');
+  var customInput   = document.getElementById('customInput');
+  var btnSendCustom = document.getElementById('btnSendCustom');
+  var logContainer  = document.getElementById('logContainer');
+  var btnClear      = document.getElementById('btnClear');
+  var autoScroll    = document.getElementById('autoScroll');
+  var logCount      = document.getElementById('logCount');
+  var toastStack    = document.getElementById('toastStack');
+
+  // ---------- Constants ----------
+  var TAGS = { out: 'OUT', in: 'IN', sys: 'SYS', err: 'ERR' };
+  var MAX_LOG_LINES   = 500;
+  var RECONNECT_DELAY = 3000;   // ms
+  var PING_TIMEOUT    = 10000;  // ms
+  var TRUNCATE_AT     = 2000;   // chars
+
+  var STATUS_DEFS = {
+    disconnected: { cls: 'badge-disconnected', text: 'Disconnected' },
+    connecting:   { cls: 'badge-connecting',   text: 'Connecting...' },
+    connected:    { cls: 'badge-connected',    text: 'Connected' },
+    error:        { cls: 'badge-error',        text: 'Error' }
+  };
+
+  var AUTH_DEFS = {
+    unauth:   { cls: 'badge-unauth',   text: 'Unauthenticated' },
+    authok:   { cls: 'badge-authok',   text: 'Authenticated' },
+    authfail: { cls: 'badge-authfail', text: 'Auth Failed' }
+  };
+
+  // ---------- State ----------
+  var ws = null;
+  var status = 'disconnected';
+  var manualClose = false;
+  var reconnectTimer = null;
+  var authState = 'none';          // 'none' | 'unauth' | 'authok' | 'authfail'
+  var authRequired = false;        // set by WELCOME { authRequired: true }
+  var pendingPings = new Map();    // ping id -> sentAt (epoch ms)
+
+  // ---------- Helpers ----------
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function nowStamp() {
+    var d = new Date();
+    return '[' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + ']';
+  }
+
+  function truncate(s) {
+    return s.length > TRUNCATE_AT ? s.slice(0, TRUNCATE_AT) + ' … [truncated]' : s;
+  }
+
+  function setStatus(next) {
+    status = next;
+    var def = STATUS_DEFS[next];
+    statusBadge.className = 'badge ' + def.cls;
+    statusText.textContent = def.text;
+    var busy = (next === 'connecting' || next === 'connected');
+    btnConnect.disabled = busy;
+    btnDisconnect.disabled = (next === 'disconnected');
+    hostInput.disabled = busy;
+    portInput.disabled = busy;
+  }
+
+  function setAuthState(next) {
+    authState = next;
+    if (next === 'none') {
+      authBadge.hidden = true;
+    } else {
+      authBadge.hidden = false;
+      var def = AUTH_DEFS[next];
+      authBadge.className = 'badge auth-badge ' + def.cls;
+      authBadgeText.textContent = def.text;
+    }
+    pinInput.classList.remove('pin-highlight');
+  }
+
+  function isAuthed() {
+    return authState === 'authok';
+  }
+
+  function updateLogCount() {
+    var n = logContainer.childElementCount;
+    logCount.textContent = n + (n === 1 ? ' line' : ' lines');
+  }
+
+  function log(kind, message) {
+    var line = document.createElement('div');
+    line.className = 'log-line log-' + kind;
+
+    var time = document.createElement('span');
+    time.className = 'log-time';
+    time.textContent = nowStamp();
+
+    var tag = document.createElement('span');
+    tag.className = 'log-tag';
+    tag.textContent = TAGS[kind] || '???';
+
+    var msg = document.createElement('span');
+    msg.className = 'log-msg';
+    msg.textContent = truncate(String(message));
+
+    line.appendChild(time);
+    line.appendChild(tag);
+    line.appendChild(msg);
+    logContainer.appendChild(line);
+
+    while (logContainer.childElementCount > MAX_LOG_LINES) {
+      logContainer.removeChild(logContainer.firstElementChild);
+    }
+
+    updateLogCount();
+
+    if (autoScroll.checked) {
+      logContainer.scrollTop = logContainer.scrollHeight;
+    }
+  }
+
+  function toast(kind, message) {
+    var el = document.createElement('div');
+    el.className = 'toast toast-' + kind;
+    el.textContent = message;
+    toastStack.appendChild(el);
+    requestAnimationFrame(function () {
+      el.classList.add('show');
+    });
+    setTimeout(function () {
+      el.classList.remove('show');
+      setTimeout(function () {
+        if (el.parentNode === toastStack) toastStack.removeChild(el);
+      }, 300);
+    }, 4200);
+  }
+
+  function flashInvalid(el) {
+    el.classList.remove('invalid');
+    void el.offsetWidth; // force reflow to restart animation
+    el.classList.add('invalid');
+    setTimeout(function () { el.classList.remove('invalid'); }, 700);
+  }
+
+  function updateUrlPreview() {
+    var host = hostInput.value.trim() || 'host';
+    var port = portInput.value.trim() || 'port';
+    var path = pathInput.value.trim() || '/ws';
+    urlPreview.textContent = 'ws://' + host + ':' + port + path;
+  }
+
+  function updatePinField() {
+    // Keep only digits, max 6.
+    var digits = pinInput.value.replace(/\D/g, '').slice(0, 6);
+    if (digits !== pinInput.value) pinInput.value = digits;
+    btnAuth.disabled = !(status === 'connected' && !isAuthed() && digits.length === 6);
+  }
+
+  function requireOpen() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      log('err', 'Not connected — press Connect first.');
+      return false;
+    }
+    return true;
+  }
+
+  function requireAuthed() {
+    if (!requireOpen()) return false;
+    if (!isAuthed()) {
+      var warn = 'Unauthenticated — enter the 6-digit Pairing PIN and press Authenticate first.';
+      log('err', warn);
+      toast('error', 'Action blocked: ' + warn);
+      return false;
+    }
+    return true;
+  }
+
+  function clearReconnectTimer() {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }
+
+  function scheduleReconnect() {
+    if (!autoReconnect.checked || reconnectTimer !== null) return;
+    log('sys', 'Auto-reconnect: next attempt in 3 s.');
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = null;
+      if (autoReconnect.checked && status !== 'connected') {
+        connect();
+      }
+    }, RECONNECT_DELAY);
+  }
+
+  function resetSessionState() {
+    authRequired = false;
+    setAuthState('none');
+    pendingPings.clear();
+    latencyChip.textContent = '— ms';
+    latencyChip.classList.remove('ok');
+    pairingNote.textContent = 'PIN is shown in the Relay Bridge Android app.';
+    updatePinField();
+  }
+
+  // ---------- Connection ----------
+  function connect() {
+    if (status === 'connecting' || status === 'connected') return;
+
+    clearReconnectTimer();
+
+    var host = hostInput.value.trim();
+    var port = portInput.value.trim();
+    var path = pathInput.value.trim() || '/ws';
+
+    if (!host) {
+      log('err', 'Host is required.');
+      flashInvalid(hostInput);
+      hostInput.focus();
+      return;
+    }
+    if (!/^\d{1,5}$/.test(port)) {
+      log('err', 'Port must be a number (e.g. 8080).');
+      flashInvalid(portInput);
+      portInput.focus();
+      return;
+    }
+
+    var url = 'ws://' + host + ':' + port + path;
+    manualClose = false;
+    setStatus('connecting');
+    log('sys', 'Connecting to ' + url + ' …');
+
+    var socket;
+    try {
+      socket = new WebSocket(url);
+    } catch (e) {
+      setStatus('error');
+      log('err', 'Could not create WebSocket: ' + e.message);
+      scheduleReconnect();
+      return;
+    }
+
+    ws = socket;
+
+    socket.onopen = function () {
+      if (ws !== socket) return;
+      clearReconnectTimer();
+      setStatus('connected');
+      resetSessionState();
+      log('sys', 'Connected — ' + url);
+    };
+
+    socket.onmessage = function (event) {
+      if (ws !== socket) return;
+      handleIncoming(event.data);
+    };
+
+    socket.onerror = function () {
+      if (ws !== socket) return;
+      log('err', 'WebSocket error — check that the Relay server is running and host/port are correct.');
+    };
+
+    socket.onclose = function (event) {
+      if (ws !== socket) return;
+      ws = null;
+      resetSessionState();
+      log('sys', 'Connection closed (code ' + event.code + (event.reason ? ', ' + event.reason : '') + ').');
+      if (manualClose) {
+        setStatus('disconnected');
+        return;
+      }
+      setStatus('error');
+      scheduleReconnect();
+    };
+  }
+
+  function disconnect() {
+    manualClose = true;
+    clearReconnectTimer();
+    var socket = ws;
+    ws = null;
+    if (socket) {
+      try { socket.close(1000, 'Client closed'); } catch (e) { /* ignore */ }
+    }
+    resetSessionState();
+    setStatus('disconnected');
+    log('sys', 'Disconnected by user.');
+  }
+
+  // ---------- Incoming traffic ----------
+  function handleIncoming(data) {
+    var text = (typeof data === 'string') ? data : '[binary frame omitted]';
+    log('in', text);
+
+    var msg;
+    try {
+      msg = JSON.parse(data);
+    } catch (e) {
+      return; // non-JSON frame: already logged, nothing else to do
+    }
+    if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') {
+      return;
+    }
+
+    switch (msg.type) {
+
+      case 'WELCOME': {
+        var needsAuth = !!(msg.payload && msg.payload.authRequired);
+        authRequired = needsAuth;
+        var device = (msg.payload && msg.payload.device) ? msg.payload.device : 'unknown device';
+        if (needsAuth) {
+          setAuthState('unauth');
+          pinInput.classList.add('pin-highlight');
+          pinInput.focus();
+          pairingNote.textContent = 'Server requires authentication — enter the PIN within 15 s.';
+          log('sys', 'WELCOME from ' + device + ' — authentication REQUIRED. Enter the pairing PIN.');
+          toast('info', 'Server requires a pairing PIN — enter it and press Authenticate.');
+        } else {
+          log('sys', 'WELCOME from ' + device + ' — no authentication required by server.');
+          pairingNote.textContent = 'Server does not require a PIN.';
+        }
+        updatePinField();
+        break;
+      }
+
+      case 'AUTH_OK': {
+        setAuthState('authok');
+        pinInput.classList.remove('pin-highlight');
+        pairingNote.textContent = 'Session authenticated — protocol actions enabled.';
+        log('sys', 'AUTH_OK — session authenticated. Token: ' + (msg.payload && msg.payload.token ? msg.payload.token : '(none)'));
+        toast('success', 'Authenticated — you can now send PING and protocol messages.');
+        updatePinField();
+        break;
+      }
+
+      case 'AUTH_FAILED': {
+        setAuthState('authfail');
+        var reason = (msg.payload && msg.payload.reason) ? msg.payload.reason : 'unknown';
+        log('err', 'AUTH_FAILED — reason: ' + reason + '. The server may close the connection.');
+        toast('error', 'Authentication failed: ' + reason);
+        updatePinField();
+        break;
+      }
+
+      case 'PONG': {
+        if (typeof msg.id === 'string' && pendingPings.has(msg.id)) {
+          var sentAt = pendingPings.get(msg.id);
+          pendingPings.delete(msg.id);
+          var rtt = Math.max(0, Date.now() - sentAt);
+          latencyChip.textContent = rtt + ' ms';
+          latencyChip.classList.add('ok');
+          log('sys', 'PONG received in ' + rtt + 'ms (id ' + msg.id + ').');
+        }
+        break;
+      }
+
+      case 'ERROR': {
+        var errReason = (msg.payload && msg.payload.reason) ? msg.payload.reason : 'unknown';
+        log('err', 'Server ERROR: ' + errReason);
+        break;
+      }
+
+      default:
+        break;
+    }
+  }
+
+  // ---------- Auth ----------
+  function authenticate() {
+    if (!requireOpen()) return;
+    if (isAuthed()) {
+      log('sys', 'Already authenticated.');
+      return;
+    }
+
+    var pin = pinInput.value.replace(/\D/g, '');
+    if (pin.length !== 6) {
+      log('err', 'PIN must be exactly 6 digits.');
+      toast('error', 'Enter the 6-digit pairing PIN first.');
+      flashInvalid(pinInput);
+      pinInput.focus();
+      return;
+    }
+
+    var id = 'auth-' + Math.random().toString(36).slice(2, 10);
+    var message = {
+      type: 'AUTH_REQUEST',
+      id: id,
+      timestamp: Date.now(),
+      payload: { pin: pin }
+    };
+    var text = JSON.stringify(message);
+
+    try {
+      ws.send(text);
+      log('out', text.replace(pin, '••••••'));
+    } catch (e) {
+      log('err', 'Send failed: ' + e.message);
+    }
+  }
+
+  // ---------- Protocol actions ----------
+  function sendPing() {
+    if (!requireAuthed()) return;
+
+    var id = 'ping-' + Math.random().toString(36).slice(2, 10);
+    var sentAt = Date.now();
+
+    var message = {
+      type: 'PING',
+      id: id,
+      timestamp: sentAt,
+      payload: {}
+    };
+    var text = JSON.stringify(message);
+
+    pendingPings.set(id, sentAt);
+    latencyChip.textContent = '…';
+    latencyChip.classList.remove('ok');
+
+    try {
+      ws.send(text);
+      log('out', text);
+    } catch (e) {
+      pendingPings.delete(id);
+      latencyChip.textContent = '— ms';
+      log('err', 'Send failed: ' + e.message);
+    }
+  }
+
+  function sendCustom() {
+    if (!requireAuthed()) return;
+
+    var raw = customInput.value.trim();
+    if (!raw) {
+      log('err', 'Payload is empty — nothing to send.');
+      flashInvalid(customInput);
+      return;
+    }
+
+    var obj;
+    try {
+      obj = JSON.parse(raw);
+    } catch (e) {
+      log('err', 'Invalid JSON — ' + e.message);
+      flashInvalid(customInput);
+      return;
+    }
+
+    var text = JSON.stringify(obj);
+    try {
+      ws.send(text);
+      log('out', text);
+    } catch (e) {
+      log('err', 'Send failed: ' + e.message);
+    }
+  }
+
+  // ---------- Ping timeout sweep ----------
+  setInterval(function () {
+    if (pendingPings.size === 0) return;
+    var now = Date.now();
+    pendingPings.forEach(function (sentAt, id) {
+      if (now - sentAt > PING_TIMEOUT) {
+        pendingPings.delete(id);
+        log('err', 'PING ' + id + ' timed out after 10 s with no PONG.');
+      }
+    });
+  }, 2000);
+
+  // ---------- Wiring ----------
+  btnConnect.addEventListener('click', connect);
+  btnDisconnect.addEventListener('click', disconnect);
+  btnAuth.addEventListener('click', authenticate);
+  btnPing.addEventListener('click', sendPing);
+  btnSendCustom.addEventListener('click', sendCustom);
+
+  btnClear.addEventListener('click', function () {
+    while (logContainer.firstElementChild) {
+      logContainer.removeChild(logContainer.firstElementChild);
+    }
+    updateLogCount();
+  });
+
+  autoReconnect.addEventListener('change', function () {
+    if (autoReconnect.checked) {
+      log('sys', 'Auto-reconnect enabled.');
+      if (status === 'error') {
+        scheduleReconnect();
+      }
+    } else {
+      clearReconnectTimer();
+      log('sys', 'Auto-reconnect disabled.');
+    }
+  });
+
+  hostInput.addEventListener('input', updateUrlPreview);
+  portInput.addEventListener('input', updateUrlPreview);
+
+  pinInput.addEventListener('input', updatePinField);
+  pinInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !btnAuth.disabled) {
+      authenticate();
+    }
+  });
+
+  function enterToConnect(e) {
+    if (e.key === 'Enter' && status !== 'connected' && status !== 'connecting') {
+      connect();
+    }
+  }
+  hostInput.addEventListener('keydown', enterToConnect);
+  portInput.addEventListener('keydown', enterToConnect);
+
+  customInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      sendCustom();
+    }
+  });
+
+  // ---------- Boot ----------
+  updateUrlPreview();
+  setStatus('disconnected');
+  setAuthState('none');
+  updatePinField();
+  log('sys', 'Relay Bridge WS test client ready — fully offline (file:// safe).');
+  log('sys', 'Sprint 2 protocol: connect → WELCOME (authRequired) → AUTH_REQUEST(PIN) → AUTH_OK → PING/PONG.');
+})();
+</script>
+</body>
+</html>

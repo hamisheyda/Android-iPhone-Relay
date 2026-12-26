@@ -1,0 +1,41 @@
+name: RelayBridge
+
+options:
+  bundleIdPrefix: com.relay.bridge
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+configs:
+  Debug: debug
+  Release: release
+
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  RelayBridge:
+    type: application
+    platform: iOS
+    sources:
+      - RelayBridge
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.relay.bridge.ios
+        PRODUCT_NAME: Relay Bridge
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        PROVISIONING_PROFILE_SPECIFIER: ""
+        GENERATE_INFOPLIST_FILE: "NO"
+        INFOPLIST_FILE: RelayBridge/Info.plist
+        SWIFT_VERSION: "5.9"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: "NO"
+        SWIFT_STRICT_CONCURRENCY: minimal
