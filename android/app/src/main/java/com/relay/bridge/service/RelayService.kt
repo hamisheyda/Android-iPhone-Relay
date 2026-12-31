@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -18,10 +19,10 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.relay.bridge.MainActivity
 import com.relay.bridge.R
 import com.relay.bridge.data.local.RelayDatabase
 import com.relay.bridge.data.local.SmsEntity
-import com.relay.bridge.MainActivity
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
@@ -113,6 +114,97 @@ class RelayService : Service() {
                         session.send(Frame.Text(jsonText))
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to send SMS to session $sessionId: ${e.message}")
+                    }
+                }
+            }
+        }
+
+        fun broadcastCallIncoming(callId: String, callerNumber: String, callerName: String = "Unknown Caller") {
+            broadcastScope.launch {
+                if (!serverUiState.value.isRunning) {
+                    Log.d(TAG, "Skipping CALL_INCOMING broadcast: server is not running")
+                    return@launch
+                }
+
+                val message = buildJsonObject {
+                    put("type", "CALL_INCOMING")
+                    put("id", UUID.randomUUID().toString())
+                    put("timestamp", System.currentTimeMillis())
+                    put("payload", buildJsonObject {
+                        put("callId", callId)
+                        put("callerNumber", callerNumber)
+                        put("callerName", callerName)
+                    })
+                }
+
+                val jsonText = message.toString()
+                Log.i(TAG, "Broadcasting CALL_INCOMING to ${activeSessions.size} client(s): $callerNumber")
+
+                for ((sessionId, session) in activeSessions) {
+                    try {
+                        session.send(Frame.Text(jsonText))
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to send CALL_INCOMING to session $sessionId: ${e.message}")
+                    }
+                }
+            }
+        }
+
+        fun broadcastCallOutgoingStarted(callId: String, recipient: String) {
+            broadcastScope.launch {
+                if (!serverUiState.value.isRunning) {
+                    Log.d(TAG, "Skipping CALL_OUTGOING_STARTED broadcast: server is not running")
+                    return@launch
+                }
+
+                val message = buildJsonObject {
+                    put("type", "CALL_OUTGOING_STARTED")
+                    put("id", UUID.randomUUID().toString())
+                    put("timestamp", System.currentTimeMillis())
+                    put("payload", buildJsonObject {
+                        put("callId", callId)
+                        put("recipient", recipient)
+                    })
+                }
+
+                val jsonText = message.toString()
+                Log.i(TAG, "Broadcasting CALL_OUTGOING_STARTED to ${activeSessions.size} client(s): $recipient")
+
+                for ((sessionId, session) in activeSessions) {
+                    try {
+                        session.send(Frame.Text(jsonText))
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to send CALL_OUTGOING_STARTED to session $sessionId: ${e.message}")
+                    }
+                }
+            }
+        }
+
+        fun broadcastCallEnded(callId: String, reason: String = "DISCONNECTED") {
+            broadcastScope.launch {
+                if (!serverUiState.value.isRunning) {
+                    Log.d(TAG, "Skipping CALL_ENDED broadcast: server is not running")
+                    return@launch
+                }
+
+                val message = buildJsonObject {
+                    put("type", "CALL_ENDED")
+                    put("id", UUID.randomUUID().toString())
+                    put("timestamp", System.currentTimeMillis())
+                    put("payload", buildJsonObject {
+                        put("callId", callId)
+                        put("reason", reason)
+                    })
+                }
+
+                val jsonText = message.toString()
+                Log.i(TAG, "Broadcasting CALL_ENDED to ${activeSessions.size} client(s): $callId")
+
+                for ((sessionId, session) in activeSessions) {
+                    try {
+                        session.send(Frame.Text(jsonText))
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to send CALL_ENDED to session $sessionId: ${e.message}")
                     }
                 }
             }
@@ -319,6 +411,53 @@ class RelayService : Service() {
 
                                     "SEND_SMS" -> {
                                         handleSendSms(msgId, payload, this)
+                                    }
+
+                                    "START_CALL" -> {
+                                        val recipient = payload?.get("recipient")?.jsonPrimitive?.contentOrNull?.trim()
+                                        if (!recipient.isNullOrBlank()) {
+                                            try {
+                                                val callIntent = Intent(Intent.ACTION_CALL).apply {
+                                                    data = Uri.parse("tel:${Uri.encode(recipient)}")
+                                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                                }
+                                                applicationContext.startActivity(callIntent)
+                                                Log.i(TAG, "Initiated outgoing call to: $recipient")
+                                            } catch (e: Exception) {
+                                                Log.e(TAG, "Failed to start call to $recipient: ${e.message}", e)
+                                                val err = buildJsonObject {
+                                                    put("type", "ERROR")
+                                                    put("id", UUID.randomUUID().toString())
+                                                    put("timestamp", System.currentTimeMillis())
+                                                    put("payload", buildJsonObject {
+                                                        put("reason", "call_failed")
+                                                        put("error", e.message ?: "Permission or intent error")
+                                                    })
+                                                }
+                                                send(Frame.Text(err.toString()))
+                                            }
+                                        } else {
+                                            Log.w(TAG, "START_CALL rejected: recipient is blank")
+                                            val err = buildJsonObject {
+                                                put("type", "ERROR")
+                                                put("id", UUID.randomUUID().toString())
+                                                put("timestamp", System.currentTimeMillis())
+                                                put("payload", buildJsonObject {
+                                                    put("reason", "invalid_recipient")
+                                                })
+                                            }
+                                            send(Frame.Text(err.toString()))
+                                        }
+                                    }
+
+                                    "ANSWER_CALL" -> {
+                                        Log.i(TAG, "Handling ANSWER_CALL command")
+                                        RelayInCallService.answerActiveCall()
+                                    }
+
+                                    "REJECT_CALL", "END_CALL" -> {
+                                        Log.i(TAG, "Handling $msgType command")
+                                        RelayInCallService.rejectActiveCall()
                                     }
 
                                     else -> {

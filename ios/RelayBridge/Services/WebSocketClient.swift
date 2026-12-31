@@ -5,6 +5,8 @@ import UIKit
 @MainActor
 final class WebSocketClient: ObservableObject {
 
+    static let shared = WebSocketClient()
+
     @Published var isConnected: Bool = false
     @Published var isAuthenticated: Bool = false
     @Published var serverInfo: String? = nil
@@ -136,6 +138,64 @@ final class WebSocketClient: ObservableObject {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
+    func sendStartCall(recipient: String) {
+        guard isConnected, isAuthenticated else {
+            lastError = "Cannot start call: Server is disconnected or unauthorized"
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
+
+        let frame: [String: Any] = [
+            "type": "START_CALL",
+            "id": UUID().uuidString,
+            "timestamp": Int64(Date().timeIntervalSince1970 * 1000),
+            "payload": [
+                "recipient": recipient
+            ]
+        ]
+
+        sendJson(frame)
+        print("[WebSocketClient] Dispatched START_CALL for recipient: \(recipient)")
+    }
+
+    func sendAnswerCall(callId: String) {
+        guard isConnected, isAuthenticated else {
+            print("[WebSocketClient] Cannot answer call: Disconnected or unauthorized")
+            return
+        }
+
+        let frame: [String: Any] = [
+            "type": "ANSWER_CALL",
+            "id": UUID().uuidString,
+            "timestamp": Int64(Date().timeIntervalSince1970 * 1000),
+            "payload": [
+                "callId": callId
+            ]
+        ]
+
+        sendJson(frame)
+        print("[WebSocketClient] Dispatched ANSWER_CALL for callId: \(callId)")
+    }
+
+    func sendRejectCall(callId: String) {
+        guard isConnected, isAuthenticated else {
+            print("[WebSocketClient] Cannot reject call: Disconnected or unauthorized")
+            return
+        }
+
+        let frame: [String: Any] = [
+            "type": "REJECT_CALL",
+            "id": UUID().uuidString,
+            "timestamp": Int64(Date().timeIntervalSince1970 * 1000),
+            "payload": [
+                "callId": callId
+            ]
+        ]
+
+        sendJson(frame)
+        print("[WebSocketClient] Dispatched REJECT_CALL for callId: \(callId)")
+    }
+
     func clearMessages() {
         withAnimation {
             receivedMessages.removeAll()
@@ -261,6 +321,36 @@ final class WebSocketClient: ObservableObject {
                 } else {
                     feedback.notificationOccurred(.error)
                     lastError = error ?? "SMS sending failed on Android"
+                }
+            }
+
+        case "CALL_INCOMING":
+            if let payload = json["payload"] as? [String: Any] {
+                let callId = payload["callId"] as? String ?? UUID().uuidString
+                let callerNumber = payload["callerNumber"] as? String ?? "Unknown"
+                let callerName = payload["callerName"] as? String
+
+                CallKitManager.shared.reportIncomingCall(
+                    callId: callId,
+                    callerNumber: callerNumber,
+                    callerName: callerName
+                )
+            }
+
+        case "CALL_OUTGOING_STARTED":
+            if let payload = json["payload"] as? [String: Any] {
+                let callId = payload["callId"] as? String ?? ""
+                let recipient = payload["recipient"] as? String ?? ""
+                if !callId.isEmpty {
+                    CallKitManager.shared.handleOutgoingCallStarted(callId: callId, recipient: recipient)
+                }
+            }
+
+        case "CALL_ENDED":
+            if let payload = json["payload"] as? [String: Any] {
+                let callId = payload["callId"] as? String ?? ""
+                if !callId.isEmpty {
+                    CallKitManager.shared.reportCallEnded(callId: callId, reason: .remoteEnded)
                 }
             }
 

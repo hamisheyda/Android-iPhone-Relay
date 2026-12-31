@@ -1,15 +1,6 @@
 import Foundation
 
-/// Wire protocol message types for the Relay Bridge connection between
-/// the Android host and this iOS client.
-///
-/// The raw values are part of the wire contract (serialized as exact
-/// strings). Do NOT rename or remove existing cases — only append new
-/// ones at the end.
-///
-/// Sprint 4.2/4.3 appended [SMS_RECEIVED]: an incoming SMS intercepted on
-/// the Android host and relayed to all authenticated clients.
-public enum MessageType: String, Codable {
+enum MessageType: String, Codable, CaseIterable {
     case PING
     case PONG
     case WELCOME
@@ -32,4 +23,11 @@ public enum MessageType: String, Codable {
     case USSD_RESPONSE
     case DTMF_SEND
     case SMS_RECEIVED
+    case SEND_SMS
+    case SMS_SENT_STATUS
+    case ANSWER_CALL
+    case REJECT_CALL
+    case END_CALL
+    case START_CALL
+    case CALL_OUTGOING_STARTED
 }
