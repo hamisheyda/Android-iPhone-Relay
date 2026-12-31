@@ -1,6 +1,6 @@
 import Foundation
 
-enum MessageType: String, Codable, CaseIterable {
+public enum MessageType: String, Codable, CaseIterable {
     case PING
     case PONG
     case WELCOME

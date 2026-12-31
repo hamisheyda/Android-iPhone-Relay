@@ -15,8 +15,7 @@ final class CallKitManager: NSObject, CXProviderDelegate {
     private let lock = NSLock()
 
     private override init() {
-        let config = CXProviderConfiguration()
-        config.localizedName = "Relay Bridge"
+        let config = CXProviderConfiguration(localizedName: "Relay Bridge")
         config.supportsVideo = false
         config.maximumCallGroups = 1
         config.maximumCallsPerCallGroup = 1

@@ -47,6 +47,14 @@ final class WebSocketClient: ObservableObject {
         listenForMessages()
     }
 
+    func connect(to urlString: String, pin: String? = nil) {
+        guard let url = URL(string: urlString) else {
+            lastError = "Invalid server address: \(urlString)"
+            return
+        }
+        connect(to: url, pin: pin)
+    }
+
     func disconnect() {
         isManualDisconnect = true
         stopHeartbeat()
@@ -300,11 +308,7 @@ final class WebSocketClient: ObservableObject {
                         receivedMessages.removeFirst()
                     }
                 }
-                NotificationManager.shared.showSmsNotification(
-                    title: sms.sender,
-                    body: sms.body,
-                    id: sms.id
-                )
+                NotificationManager.shared.showSmsNotification(for: sms)
             }
 
         case "SMS_SENT_STATUS":
