@@ -1,81 +1,99 @@
 import Foundation
 
-/// A single SMS message relayed from the Android host over the
-/// Relay Bridge WebSocket (wire type: SMS_RECEIVED).
-public struct SMSMessage: Identifiable, Codable, Equatable {
+struct SMSMessage: Identifiable, Codable, Equatable {
+    let id: Int
+    let sender: String
+    let body: String
+    let timestamp: Int64
+    var isOutgoing: Bool
 
-    /// Row id assigned by the Room database on the Android host.
-    public let id: Int
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sender
+        case body
+        case timestamp
+        case isOutgoing
+    }
 
-    /// Display name or phone number of the originating sender.
-    public let sender: String
+    init(
+        id: Int,
+        sender: String,
+        body: String,
+        timestamp: Int64,
+        isOutgoing: Bool = false
+    ) {
+        self.id = id
+        self.sender = sender
+        self.body = body
+        self.timestamp = timestamp
+        self.isOutgoing = isOutgoing
+    }
 
-    /// Full message body (multi-part chunks already merged on the Android side).
-    public let body: String
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(Int.self, forKey: .id)
+        self.sender = try container.decode(String.self, forKey: .sender)
+        self.body = try container.decode(String.self, forKey: .body)
+        self.timestamp = try container.decode(Int64.self, forKey: .timestamp)
+        self.isOutgoing = try container.decodeIfPresent(Bool.self, forKey: .isOutgoing) ?? false
+    }
 
-    /// Milliseconds since the Unix epoch.
-    public let timestamp: Int64
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(sender, forKey: .sender)
+        try container.encode(body, forKey: .body)
+        try container.encode(timestamp, forKey: .timestamp)
+        try container.encode(isOutgoing, forKey: .isOutgoing)
+    }
 
-    // MARK: - Computed properties
-
-    /// The message time as a Foundation `Date` (milliseconds → seconds).
-    public var date: Date {
+    var date: Date {
         Date(timeIntervalSince1970: TimeInterval(timestamp) / 1000.0)
     }
 
-    /// Extracts a 4–6 digit verification/OTP code when present, so the UI
-    /// can offer a one-tap copy action.
-    ///
-    /// Strategy:
-    ///  1. Prefer a digit group referenced by common keywords
-    ///     ("Your verification code is 452913").
-    ///  2. Otherwise accept the first standalone 4–6 digit group that is
-    ///     not an obvious year (e.g. 2026).
-    public var detectedOtpCode: String? {
-        if let referenced = firstKeywordReferencedCode() {
-            return referenced
-        }
-        return firstStandaloneCode()
-    }
-
-    /// True when the body contains Arabic / Persian / Hebrew script.
-    /// Used by the chat UI to align those messages to the trailing edge.
-    public var isRightToLeftText: Bool {
-        body.range(
-            of: "[\u{0590}-\u{05FF}\u{0600}-\u{06FF}\u{0750}-\u{077F}\u{08A0}-\u{08FF}]",
-            options: .regularExpression
-        ) != nil
-    }
-
-    // MARK: - OTP extraction
-
-    private func firstKeywordReferencedCode() -> String? {
-        let pattern = #"(?i)(?:code|otp|pin|passcode|token|password|verification|verify)[^\d]{0,24}(\d{4,6})(?!\d)"#
-        return allMatches(of: pattern).first
-    }
-
-    private func firstStandaloneCode() -> String? {
-        let pattern = #"(?<!\d)(\d{4,6})(?!\d)"#
-        for candidate in allMatches(of: pattern) {
-            if candidate.count == 4,
-               let value = Int(candidate),
-               (1900...2099).contains(value) {
-                continue // Skip year-like numbers such as 2026.
+    var detectedOtpCode: String? {
+        let keywordPattern = #"(?i)(?:code|otp|pin|passcode|token|password|verification|verify|رمز|کد)[^\d]{0,24}(\d{4,6})(?!\d)"#
+        if let regex = try? NSRegularExpression(pattern: keywordPattern, options: []) {
+            let nsString = body as NSString
+            let range = NSRange(location: 0, length: nsString.length)
+            if let match = regex.firstMatch(in: body, options: [], range: range),
+               match.numberOfRanges > 1 {
+                let codeRange = match.range(at: 1)
+                if codeRange.location != NSNotFound {
+                    return nsString.substring(with: codeRange)
+                }
             }
-            return candidate
         }
+
+        let standalonePattern = #"(?<!\d)(\d{4,6})(?!\d)"#
+        if let regex = try? NSRegularExpression(pattern: standalonePattern, options: []) {
+            let nsString = body as NSString
+            let range = NSRange(location: 0, length: nsString.length)
+            let matches = regex.matches(in: body, options: [], range: range)
+            for match in matches {
+                let candidate = nsString.substring(with: match.range)
+                if let num = Int(candidate), num >= 1900 && num <= 2099 && candidate.count == 4 {
+                    continue
+                }
+                return candidate
+            }
+        }
+
         return nil
     }
 
-    private func allMatches(of pattern: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        let nsBody = body as NSString
-        return regex
-            .matches(in: body, range: NSRange(location: 0, length: nsBody.length))
-            .compactMap { match -> String? in
-                guard match.numberOfRanges > 1,
-                      let range = Range(match.range(at: 1), in: body) else { return nil }
-                return String(body[range])
+    var isRightToLeftText: Bool {
+        for scalar in body.unicodeScalars {
+            switch scalar.value {
+            case 0x0590...0x05FF,
+                 0x0600...0x06FF,
+                 0x0750...0x077F,
+                 0x08A0...0x08FF:
+                return true
+            default:
+                break
             }
+        }
+        return false
     }
 }

@@ -31,7 +31,7 @@ class RelayApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        database = RelayDatabase.getDatabase(this)
+        database = RelayDatabase.getInstance(this)
         LogBus.d(TAG, "RelayDatabase initialized — SMS store available for the app lifecycle")
     }
 
