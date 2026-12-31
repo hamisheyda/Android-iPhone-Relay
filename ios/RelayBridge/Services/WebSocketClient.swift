@@ -7,7 +7,8 @@ import Combine
 ///
 /// Protocol flow handled automatically:
 ///   connect → WELCOME (authRequired) → authenticate(pin:) → AUTH_OK →
-///   heartbeat PING/PONG with latency measurement.
+///   heartbeat PING/PONG with latency measurement → SMS_RECEIVED relays
+///   (stored in `receivedMessages` and surfaced as system notifications).
 @MainActor
 public class WebSocketClient: ObservableObject {
 
@@ -19,6 +20,10 @@ public class WebSocketClient: ObservableObject {
     @Published public private(set) var latencyMs: Int?
     @Published public private(set) var lastError: String?
 
+    /// SMS messages relayed from the Android host, newest first.
+    /// All mutations happen on the MainActor (== the main dispatch queue).
+    @Published public private(set) var receivedMessages: [SMSMessage] = []
+
     // MARK: - Constants
 
     private enum Constants {
@@ -29,6 +34,7 @@ public class WebSocketClient: ObservableObject {
         static let baseReconnectDelay: TimeInterval = 2
         static let maxReconnectDelay: TimeInterval = 10
         static let authFailedCloseCode: UInt16 = 4001
+        static let maxStoredMessages = 200
     }
 
     // MARK: - Private state
@@ -53,7 +59,7 @@ public class WebSocketClient: ObservableObject {
     }
 
     /// Disconnects cleanly and resets all session state. Disables
-    /// automatic reconnection.
+    /// automatic reconnection. Received SMS history is intentionally kept.
     public func disconnect() {
         shouldReconnect = false
         tearDown()
@@ -90,9 +96,9 @@ public class WebSocketClient: ObservableObject {
         startHeartbeatLoop()
     }
 
-    /// Cancels tasks, invalidates the session and resets session-scoped
-    /// state. Does not touch `lastError` (survives until next connect)
-    /// and does not modify `shouldReconnect`.
+    /// Cancels tasks and resets the session-scoped state.
+    /// Does not clear `receivedMessages` — the SMS history survives
+    /// reconnects and manual disconnects.
     private func tearDown() {
         receiveTask?.cancel()
         receiveTask = nil
@@ -163,6 +169,13 @@ public class WebSocketClient: ObservableObject {
         }
 
         log("PING", "PING sent (id: \(id))")
+    }
+
+    /// Clears the local SMS history (the Room database on the Android
+    /// host is unaffected).
+    public func clearMessages() {
+        receivedMessages.removeAll()
+        log("SMS", "Local message history cleared")
     }
 
     // MARK: - Sending
@@ -272,9 +285,38 @@ public class WebSocketClient: ObservableObject {
             log("ERROR", "Server error: \(reason)")
             lastError = "Server: \(reason)"
 
+        case .SMS_RECEIVED:
+            handleIncomingSms(payload: message.payload)
+
         default:
             log("PROTO", "Unhandled message type: \(message.type.rawValue)")
         }
+    }
+
+    // MARK: - SMS handling (Sprint 4.3)
+
+    private func handleIncomingSms(payload: [String: AnyCodable]) {
+        guard let sms = Self.decodeSms(from: payload) else {
+            log("SMS", "Failed to decode SMS_RECEIVED payload — message dropped")
+            return
+        }
+
+        // Prepend so index 0 is always the newest message.
+        receivedMessages.insert(sms, at: 0)
+        if receivedMessages.count > Constants.maxStoredMessages {
+            receivedMessages.removeLast(receivedMessages.count - Constants.maxStoredMessages)
+        }
+
+        // Surface a system notification banner immediately.
+        NotificationManager.shared.showSmsNotification(for: sms)
+
+        log("SMS", "SMS_RECEIVED — id \(sms.id) from \(sms.sender): \(sms.body.prefix(80))")
+    }
+
+    /// Decodes the free-form payload dictionary into a typed SMSMessage.
+    private static func decodeSms(from payload: [String: AnyCodable]) -> SMSMessage? {
+        guard let data = try? JSONEncoder().encode(payload) else { return nil }
+        return try? JSONDecoder().decode(SMSMessage.self, from: data)
     }
 
     // MARK: - Disconnect handling & reconnection

@@ -7,7 +7,7 @@ struct RelayBridgeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeScreen()
+            ContentView()
                 .environmentObject(webSocketClient)
         }
     }

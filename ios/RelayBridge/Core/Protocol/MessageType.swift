@@ -4,7 +4,11 @@ import Foundation
 /// the Android host and this iOS client.
 ///
 /// The raw values are part of the wire contract (serialized as exact
-/// strings). Do NOT rename existing cases — only append new ones at the end.
+/// strings). Do NOT rename or remove existing cases — only append new
+/// ones at the end.
+///
+/// Sprint 4.2/4.3 appended [SMS_RECEIVED]: an incoming SMS intercepted on
+/// the Android host and relayed to all authenticated clients.
 public enum MessageType: String, Codable {
     case PING
     case PONG
@@ -27,4 +31,5 @@ public enum MessageType: String, Codable {
     case USSD_REQUEST
     case USSD_RESPONSE
     case DTMF_SEND
+    case SMS_RECEIVED
 }

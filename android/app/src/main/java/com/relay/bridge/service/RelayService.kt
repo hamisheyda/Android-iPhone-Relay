@@ -13,13 +13,28 @@ import android.annotation.SuppressLint
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.relay.bridge.MainActivity
+import com.relay.bridge.core.network.ClientSessionManager
 import com.relay.bridge.core.network.RelayServer
 import com.relay.bridge.core.network.ServerState
+import com.relay.bridge.core.protocol.MessageType
+import com.relay.bridge.core.protocol.RelayMessage
 import com.relay.bridge.core.util.LogBus
+import com.relay.bridge.data.local.SmsEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Foreground service (dataSync type) that owns the embedded [RelayServer],
  * a partial WakeLock and the ongoing status notification.
+ *
+ * Additionally exposes the static [broadcastSms] entry point so system
+ * components (e.g. [com.relay.bridge.receiver.SmsReceiver]) can push
+ * relay messages to all authenticated WebSocket clients without holding
+ * a reference to a running service instance.
  */
 class RelayService : Service() {
 
@@ -146,5 +161,42 @@ class RelayService : Service() {
 
         const val ACTION_START = "com.relay.bridge.action.START"
         const val ACTION_STOP = "com.relay.bridge.action.STOP"
+
+        /** Process-lifetime scope used by the static broadcast entry point. */
+        private val broadcastScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /**
+         * Broadcasts [sms] to every AUTHENTICATED WebSocket client as an
+         * SMS_RECEIVED wire message:
+         *
+         * {"type":"SMS_RECEIVED","payload":{"id":1,"sender":"+989123456789","body":"...","timestamp":1735650000000}}
+         *
+         * Safe to call from any thread (e.g. BroadcastReceiver coroutines).
+         * When the server is offline the message stays stored in Room and a
+         * diagnostic entry is logged instead.
+         */
+        fun broadcastSms(sms: SmsEntity) {
+            broadcastScope.launch {
+                if (!ServerState.isRunning.value) {
+                    LogBus.d(TAG, "Relay server offline — SMS id=${sms.id} from ${sms.sender} stored but not relayed")
+                    return@launch
+                }
+                try {
+                    val relayMessage = RelayMessage(
+                        type = MessageType.SMS_RECEIVED,
+                        payload = buildJsonObject {
+                            put("id", sms.id)
+                            put("sender", sms.sender)
+                            put("body", sms.body)
+                            put("timestamp", sms.timestamp)
+                        }
+                    )
+                    ClientSessionManager.broadcastJson(relayMessage.toJson())
+                    LogBus.d(TAG, "SMS_RECEIVED broadcast to authenticated clients (id=${sms.id}, sender=${sms.sender})")
+                } catch (e: Exception) {
+                    LogBus.e(TAG, "Failed to broadcast SMS id=${sms.id}: ${e::class.java.simpleName}: ${e.message}")
+                }
+            }
+        }
     }
 }
