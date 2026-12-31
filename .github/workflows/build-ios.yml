@@ -1,38 +1,29 @@
-name: Build iOS
+name: Build iOS (XcodeGen)
 
 on:
   push:
-    branches:
-      - '**'
   workflow_dispatch:
 
 jobs:
-  build-ios:
+  build:
     name: Build unsigned IPA
     runs-on: macos-latest
-    timeout-minutes: 45
     defaults:
       run:
         working-directory: ios
 
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Install XcodeGen
-        run: |
-          brew install xcodegen
-          xcodegen --version
+        run: brew install xcodegen
 
-      - name: Generate Xcode project
-        run: |
-          xcodegen generate
-          xcodebuild -project RelayBridge.xcodeproj -list
-          xcodebuild -version
+      - name: Generate project
+        run: xcodegen generate
 
-      - name: Build & archive (unsigned)
+      - name: Archive without signing
         run: |
-          set -e
           xcodebuild -project RelayBridge.xcodeproj \
             -scheme RelayBridge \
             -configuration Release \
@@ -43,26 +34,16 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
-      - name: Package unsigned IPA
+      - name: Package Unsigned IPA
         run: |
-          set -e
           rm -rf Payload RelayBridge-unsigned.ipa
           mkdir -p Payload
-          APP_PATH=$(find build -name "*.app" -type d | head -n 1)
-          if [ -z "$APP_PATH" ]; then
-            echo "::error::No .app bundle found in build directory"
-            exit 1
-          fi
-          echo "Packaging: $APP_PATH"
-          cp -R "$APP_PATH" Payload/
+          cp -R build/RelayBridge.xcarchive/Products/Applications/RelayBridge.app Payload/
           zip -r -y RelayBridge-unsigned.ipa Payload
-          echo "Packaged unsigned IPA:"
-          du -h RelayBridge-unsigned.ipa
 
-      - name: Upload unsigned IPA artifact
+      - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
           name: RelayBridge-unsigned
           path: ios/RelayBridge-unsigned.ipa
-          retention-days: 7
           if-no-files-found: error
